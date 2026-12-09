@@ -1,0 +1,53 @@
+diff --git a/desktop-tauri/src-tauri/server/src/server/core/account_store/store_view.rs b/desktop-tauri/src-tauri/server/src/server/core/account_store/store_view.rs
+index a5908fc2..49daf60e 100644
+--- a/desktop-tauri/src-tauri/server/src/server/core/account_store/store_view.rs
++++ b/desktop-tauri/src-tauri/server/src/server/core/account_store/store_view.rs
+@@ -915,7 +915,7 @@ fn low_balance_public(provider: &str, value: Option<&Value>) -> Value {
+ /// **消费方只读公开形态**（选路快照 / 签到台账 / telemetry），所以入参就是
+ /// 公开形态字段本身（`name` / `nickname` / `email` / `nameCustom` / `provider`），
+ /// 不再回读记录。
+-fn display_name_of(public: &Map<String, Value>, id: &str) -> String {
++pub(crate) fn display_name_of(public: &Map<String, Value>, id: &str) -> String {
+     let text = |key: &str| -> String {
+         public
+             .get(key)
+diff --git a/desktop-tauri/src-tauri/server/src/server/request_stats.rs b/desktop-tauri/src-tauri/server/src/server/request_stats.rs
+index cc9a85eb..afb97046 100644
+--- a/desktop-tauri/src-tauri/server/src/server/request_stats.rs
++++ b/desktop-tauri/src-tauri/server/src/server/request_stats.rs
+@@ -174,8 +174,12 @@ fn account_names(
+             names.insert(account.account_id, account.account_name);
+         }
+     }
+-    // 回退：对 request_daily 里没出现过的账号，从 accounts 表的 data JSON 里读展示名。
++    // 回退：对 request_daily 里没出现过的账号，从 accounts 表里读展示名。
+     // 这样「只在其他客户端消耗了积分、没有网关请求」的账号也能显示可识别的名字。
++    //
++    // `data` 列自 v14 起是 `enc1:` 密文（见 `core::account_store::sql` 模块头），
++    // 必须走 `decode_data` 解密；早先这里直接 `serde_json::from_str`，对密文恒失败，
++    // 回退因此静默失效、这些账号的 label 一律回落成原始 id。
+     let mut fallback = conn.prepare("SELECT id, data FROM accounts")?;
+     let rows = fallback.query_map([], |row| {
+         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+@@ -185,16 +189,11 @@ fn account_names(
+         if names.contains_key(&id) {
+             continue;
+         }
+-        if let Ok(record) = serde_json::from_str::<Value>(&data) {
+-            // 按上游的统一口径：displayName → name → nickname → email → id
+-            let name = record.get("displayName")
+-                .and_then(Value::as_str)
+-                .filter(|s| !s.is_empty())
+-                .or_else(|| record.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()))
+-                .or_else(|| record.get("nickname").and_then(Value::as_str).filter(|s| !s.is_empty()))
+-                .or_else(|| record.get("email").and_then(Value::as_str).filter(|s| !s.is_empty()));
+-            if let Some(name) = name {
+-                names.insert(id, name.to_string());
++        if let Ok(record) = crate::server::core::account_store::sql::decode_data(&data) {
++            // 与账号页同一份展示名口径（备注名 / 邮箱优先 / 昵称 / 标识 / id）
++            let name = crate::server::core::account_store::store_view::display_name_of(record.fields(), &id);
++            if !name.is_empty() && name != id {
++                names.insert(id, name);
+             }
+         }
+     }

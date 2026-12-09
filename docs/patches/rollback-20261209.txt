@@ -1,0 +1,31 @@
+# agent2api 积分账号名补丁 - 回滚信息 (2026-12-09)
+#
+# 设计要点: 新镜像用**独立 tag**, 不覆盖 ghcr.io/aimod-cc/agent2api:3.6.6.
+#   所以 "恢复原 compose" 就能回到旧镜像, 回滚是真的.
+
+backup_tag: agent2api:backup-20261209
+backup_image_id: sha256:3950b38c48b5962ad5e66fd91ed430a8a4425813564334b6a5dae0e5e3232945
+original_image_ref: ghcr.io/aimod-cc/agent2api:3.6.6
+original_repo_digest: ghcr.io/aimod-cc/agent2api@sha256:3950b38c48b5962ad5e66fd91ed430a8a4425813564334b6a5dae0e5e3232945
+
+patched_image_ref: agent2api:3.6.6-credits-20261209
+compose_path: /home/software/agent2api/docker-compose.yml
+compose_backup: /home/software/agent2api/docker-compose.yml.bak-20261209-credits
+container: agent2api
+data_dir: /home/software/agent2api/data   # 未改动, 回滚不要碰它
+
+# ── 回滚 (首选: 恢复 compose, 因为原 compose 指向未被覆盖的 3.6.6) ──
+rollback_cmd_primary:
+  cp -p /home/software/agent2api/docker-compose.yml.bak-20261209-credits /home/software/agent2api/docker-compose.yml
+  cd /home/software/agent2api && docker compose up -d --force-recreate agent2api
+
+# ── 回滚 (兜底: 即使 compose 恢复失败 / 3.6.6 tag 被意外改动, 也直接钉死备份镜像) ──
+# 把 compose 里的 image 行改成 agent2api:backup-20261209 再 up:
+rollback_cmd_fallback:
+  sed -i 's|^\(\s*image:\s*\).*|\1agent2api:backup-20261209|' /home/software/agent2api/docker-compose.yml
+  cd /home/software/agent2api && docker compose up -d --force-recreate agent2api
+
+# ── 回滚后确认 (应回到 sha256:3950b38c48b5...) ──
+verify_after_rollback:
+  docker inspect agent2api --format '{{.Image}} {{.Config.Image}}'
+  # 期望: sha256:3950b38c48b5962ad5e66fd91ed430a8a4425813564334b6a5dae0e5e3232945 ...

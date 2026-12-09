@@ -915,7 +915,7 @@ fn low_balance_public(provider: &str, value: Option<&Value>) -> Value {
 /// **消费方只读公开形态**（选路快照 / 签到台账 / telemetry），所以入参就是
 /// 公开形态字段本身（`name` / `nickname` / `email` / `nameCustom` / `provider`），
 /// 不再回读记录。
-fn display_name_of(public: &Map<String, Value>, id: &str) -> String {
+pub(crate) fn display_name_of(public: &Map<String, Value>, id: &str) -> String {
     let text = |key: &str| -> String {
         public
             .get(key)
